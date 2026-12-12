@@ -224,7 +224,8 @@ async function actualizarPrecio() {
     document.getElementById('nuevoPrecio').value = '';
 
     if (actualizados.length > 1) {
-      mostrarMensaje(`Precio actualizado en ${actualizados.length} talles de la línea ✓`, 'ok');
+      const nombres = actualizados.map(p => String(p.nombre).replace(/</g, '&lt;')).join('<br>• ');
+      mostrarMensaje(`Precio actualizado en ${actualizados.length} productos ✓<br>• ${nombres}`, 'ok');
     } else {
       mostrarMensaje('Precio actualizado correctamente ✓', 'ok');
     }
