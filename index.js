@@ -252,9 +252,10 @@ app.post('/api/productos', requireAdmin, async (req, res) => {
   }
 });
 
-// Actualizar precio de un producto: si pertenece a una línea (marca_id + linea_id),
-// actualiza todos los talles hermanos al mismo precio, excepto Talle P y Talle RN
-// que siempre manejan precio propio.
+// Actualizar precio de un producto. Se actualizan juntos:
+//  1) los productos con el MISMO código de barras (por ejemplo, los colores de un mismo artículo), y
+//  2) si pertenece a una línea (marca_id + linea_id), todos los de esa línea,
+//     excepto Talle P y Talle RN, que siempre manejan precio propio.
 app.patch('/api/productos/:id/precio', requireAdmin, async (req, res) => {
   const { id } = req.params;
   const { precio } = req.body;
@@ -265,19 +266,20 @@ app.patch('/api/productos/:id/precio', requireAdmin, async (req, res) => {
 
   try {
     const productoActual = await pool.query(
-      'SELECT id, nombre, marca_id, linea_id FROM productos WHERE id = $1',
+      'SELECT id, nombre, codigo_barras, marca_id, linea_id FROM productos WHERE id = $1',
       [id]
     );
     if (productoActual.rows.length === 0) {
       return res.status(404).json({ error: 'Producto no encontrado' });
     }
-    const { nombre, marca_id, linea_id } = productoActual.rows[0];
+    const { nombre, codigo_barras, marca_id, linea_id } = productoActual.rows[0];
+    const codigo = (codigo_barras || '').trim();
 
     // Talle P o RN: siempre precio propio, nunca se agrupa
     const esTalleIndependiente = /talle\s+p(\s|$)/i.test(nombre) || /talle\s+rn/i.test(nombre);
 
     let result;
-    if (esTalleIndependiente || !linea_id) {
+    if (esTalleIndependiente) {
       result = await pool.query(
         'UPDATE productos SET precio = $1 WHERE id = $2 RETURNING *',
         [precio, id]
@@ -286,12 +288,15 @@ app.patch('/api/productos/:id/precio', requireAdmin, async (req, res) => {
       result = await pool.query(
         `UPDATE productos
          SET precio = $1
-         WHERE marca_id = $2
-           AND linea_id = $3
-           AND nombre !~* 'talle\\s+p(\\s|$)'
-           AND nombre !~* 'talle\\s+rn'
+         WHERE id = $2::int
+            OR ($3::text <> '' AND TRIM(codigo_barras) = $3::text)
+            OR ($4::int IS NOT NULL
+                AND marca_id = $5::int
+                AND linea_id = $4::int
+                AND nombre !~* 'talle\\s+p(\\s|$)'
+                AND nombre !~* 'talle\\s+rn')
          RETURNING *`,
-        [precio, marca_id, linea_id]
+        [precio, id, codigo, linea_id, marca_id]
       );
     }
 
